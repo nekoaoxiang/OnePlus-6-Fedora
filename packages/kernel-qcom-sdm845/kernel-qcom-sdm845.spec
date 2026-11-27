@@ -1,5 +1,5 @@
 %global kernel_tag sdm845-7.1-rc1-r0
-%global krel 3
+%global krel 4
 %global kver 7.1.0-rc1-r%{krel}-sdm845
 
 %global debug_package %{nil}
