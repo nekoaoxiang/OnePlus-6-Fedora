@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+COMMAND="${1:-}"
+KERNEL_VERSION="${2:-}"
+ENTRY_DIR_ABS="${3:-}"
+BOOT_ROOT="${KERNEL_INSTALL_BOOT_ROOT:-/boot}"
+
+DTB_REL="qcom/sdm845-oneplus-enchilada.dtb"
+DTB_SRC="/usr/lib/modules/${KERNEL_VERSION}/dtb/${DTB_REL}"
+
+case "$COMMAND" in
+    add)
+        if [ -f "$DTB_SRC" ]; then
+            install -Dm644 "$DTB_SRC" "${ENTRY_DIR_ABS}/dtb"
+            install -Dm644 "$DTB_SRC" "${BOOT_ROOT}/dtb/${DTB_REL}"
+        fi
+        ;;
+    remove)
+        rm -f "${ENTRY_DIR_ABS}/dtb"
+        ;;
+esac

@@ -1,0 +1,7 @@
+[oneplus-enchilada]
+name=OnePlus 6 (enchilada) Fedora Repo (GitHub Pages)
+baseurl=https://nekoaoxiang.github.io/OnePlus-6-Fedora/fedora-$releasever-$basearch/
+enabled=1
+gpgcheck=0
+priority=10
+skip_if_unavailable=True

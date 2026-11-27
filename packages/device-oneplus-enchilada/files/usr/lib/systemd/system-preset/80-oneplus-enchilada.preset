@@ -1,0 +1,22 @@
+# Disable alsa-restore/alsa-state (breaks main speaker on OnePlus 6)
+disable alsa-restore.service
+disable alsa-state.service
+
+# Qualcomm SDM845 hardware daemons
+enable rmtfs.service
+enable tqftpserv.service
+enable pd-mapper.service
+enable qbootctl.service
+enable bootmac-bluetooth.service
+enable hexagonrpcd-sdsp.service
+enable msm-modem-uim-selection.service
+enable q6voiced@oneplus\x2cenchilada.service
+enable ath10k-shutdown.service
+enable usb-network.service
+
+# Mobile stack & networking
+enable ModemManager.service
+enable NetworkManager.service
+enable bluetooth.service
+enable chronyd.service
+enable phrog.service

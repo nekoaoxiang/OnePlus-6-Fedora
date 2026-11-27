@@ -1,0 +1,100 @@
+name: Build RPM Repo & U-Boot (GitHub Pages)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "config/**"
+      - "packages/**"
+      - "scripts/build-uboot.sh"
+      - "scripts/build-rpms.sh"
+      - ".github/workflows/build-repo.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install host dependencies (Podman)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman curl git
+
+      - name: Build U-Boot for OnePlus 6 (enchilada)
+        run: ./scripts/build-uboot.sh
+
+      - name: Build RPMs and generate DNF repo metadata
+        run: ./scripts/build-rpms.sh all
+
+      - name: Prepare GitHub Pages DNF repository directory
+        run: |
+          source config/versions.env
+          mkdir -p pages
+          cp -a out/repo/* pages/
+          cp -a out/images/u-boot-oneplus-enchilada.img pages/
+          cat > pages/index.html <<EOF
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <title>OnePlus 6 (enchilada) Fedora ${FEDORA_VER} DNF Repository</title>
+            <style>body{font-family:system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;line-height:1.6}pre{background:#f4f4f4;padding:1rem;border-radius:6px;overflow-x:auto}</style>
+          </head>
+          <body>
+            <h1>OnePlus 6 (enchilada) — Fedora ${FEDORA_VER} DNF Repository</h1>
+            <p>Self-hosted third-party DNF repository providing the mainline SDM845 kernel, OnePlus 6 firmware, and device configuration packages.</p>
+            <h2>Enable this repository on your OnePlus 6</h2>
+            <pre>sudo tee /etc/yum.repos.d/oneplus-enchilada.repo &lt;&lt;'REPO'
+          [oneplus-enchilada]
+          name=OnePlus 6 (enchilada) Fedora Repo (GitHub Pages)
+          baseurl=https://nekoaoxiang.github.io/OnePlus-6-Fedora/fedora-\$releasever-\$basearch/
+          enabled=1
+          gpgcheck=0
+          priority=10
+          skip_if_unavailable=True
+          REPO
+          sudo dnf upgrade</pre>
+            <h2>Artifacts</h2>
+            <ul>
+              <li><a href="fedora-${FEDORA_VER}-aarch64/repodata/repomd.xml">fedora-${FEDORA_VER}-aarch64/repodata/repomd.xml</a></li>
+              <li><a href="u-boot-oneplus-enchilada.img">u-boot-oneplus-enchilada.img</a></li>
+            </ul>
+          </body>
+          </html>
+          EOF
+
+      - name: Upload U-Boot & RPMs as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: oneplus6-fedora-rpms-and-uboot
+          path: |
+            out/repo/
+            out/images/u-boot-oneplus-enchilada.img
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy DNF repository to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

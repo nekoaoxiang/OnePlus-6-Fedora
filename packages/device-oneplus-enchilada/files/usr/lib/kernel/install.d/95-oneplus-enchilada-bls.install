@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+COMMAND="${1:-}"
+KERNEL_VERSION="${2:-}"
+ENTRY_DIR_ABS="${3:-}"
+BOOT_ROOT="${KERNEL_INSTALL_BOOT_ROOT:-/boot}"
+ENTRY_TOKEN="${KERNEL_INSTALL_ENTRY_TOKEN:-}"
+
+if [ "$COMMAND" != "add" ] || [ -z "$ENTRY_TOKEN" ]; then
+    exit 0
+fi
+
+LOADER_ENTRY="${BOOT_ROOT}/loader/entries/${ENTRY_TOKEN}-${KERNEL_VERSION}.conf"
+DTB_ENTRY="/${ENTRY_TOKEN}/${KERNEL_VERSION}/dtb"
+
+if [ -f "$LOADER_ENTRY" ]; then
+    # Ensure paths are relative to the ESP root (strip leading /boot if present)
+    sed -i -E 's|^(linux[[:space:]]+)/boot/|\1/|; s|^(initrd[[:space:]]+)/boot/|\1/|' "$LOADER_ENTRY"
+    if [ -f "${ENTRY_DIR_ABS}/dtb" ] && ! grep -q '^devicetree ' "$LOADER_ENTRY"; then
+        printf 'devicetree %s\n' "$DTB_ENTRY" >> "$LOADER_ENTRY"
+    fi
+fi
