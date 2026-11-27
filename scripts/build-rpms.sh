@@ -91,8 +91,7 @@ podman run --rm \
             cp /cache/linux-${KERNEL_TAG}.tar.gz "${TOPDIR}/SOURCES/"
             cp /project/packages/kernel-qcom-sdm845/config-postmarketos-qcom-sdm845.aarch64 "${TOPDIR}/SOURCES/"
             cp /project/packages/kernel-qcom-sdm845/fedora-overrides.config "${TOPDIR}/SOURCES/"
-            cp /project/packages/kernel-qcom-sdm845/enable-dynamic-ftrace.patch "${TOPDIR}/SOURCES/"
-            cp /project/packages/kernel-qcom-sdm845/libbpf-Fix-UAF-in-strset__add_str.patch "${TOPDIR}/SOURCES/"
+            cp /project/packages/kernel-qcom-sdm845/*.patch "${TOPDIR}/SOURCES/"
             cp /project/packages/kernel-qcom-sdm845/kernel-qcom-sdm845.spec "${TOPDIR}/SPECS/"
             rpmbuild -bb \
                 --target aarch64-redhat-linux \

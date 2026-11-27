@@ -18,6 +18,7 @@ Source1:        config-postmarketos-qcom-sdm845.aarch64
 Source2:        fedora-overrides.config
 Patch0:         libbpf-Fix-UAF-in-strset__add_str.patch
 Patch1:         enable-dynamic-ftrace.patch
+Patch2:         tools-types-define-u128.patch
 
 ExclusiveArch:  aarch64
 AutoReqProv:    no

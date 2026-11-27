@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: OnePlus 6 Fedora Maintainer <maintainer@localhost>
+Date: Sat, 28 Nov 2026 00:36:00 +0800
+Subject: [PATCH] tools headers: define __s128 and __u128 for Linux 7.3+ arm64 UAPI headers
+
+Fedora 45 ships Linux 7.3 kernel-headers whose arm64 <asm/ptrace.h> and
+<asm/sigcontext.h> use __u128. When building tools/bpf/resolve_btfids on
+native aarch64, tools/include/uapi/linux/types.h shadows /usr/include/linux/types.h
+and lacked the __s128/__u128 typedefs.
+
+---
+ tools/include/linux/types.h      | 6 ++++++
+ tools/include/uapi/linux/types.h | 6 ++++++
+ 2 files changed, 12 insertions(+)
+
+diff --git a/tools/include/linux/types.h b/tools/include/linux/types.h
+index 111111111111..222222222222 100644
+--- a/tools/include/linux/types.h
++++ b/tools/include/linux/types.h
+@@ -12,6 +12,12 @@
+ #include <asm/types.h>
+ #include <asm/posix_types.h>
+ 
++#if defined(__SIZEOF_INT128__) && !defined(_LINUX_TYPES_H) && !defined(__TOOLS_U128_DEFINED)
++#define __TOOLS_U128_DEFINED
++typedef __signed__ __int128 __s128 __attribute__((aligned(16)));
++typedef unsigned __int128 __u128 __attribute__((aligned(16)));
++#endif
++
+ struct page;
+ struct kmem_cache;
+ 
+diff --git a/tools/include/uapi/linux/types.h b/tools/include/uapi/linux/types.h
+index 111111111111..222222222222 100644
+--- a/tools/include/uapi/linux/types.h
++++ b/tools/include/uapi/linux/types.h
+@@ -6,6 +6,12 @@
+ 
+ #ifndef __ASSEMBLER__
+ 
++#if defined(__SIZEOF_INT128__) && !defined(_LINUX_TYPES_H) && !defined(__TOOLS_U128_DEFINED)
++#define __TOOLS_U128_DEFINED
++typedef __signed__ __int128 __s128 __attribute__((aligned(16)));
++typedef unsigned __int128 __u128 __attribute__((aligned(16)));
++#endif
++
+ /* copied from linux:include/uapi/linux/types.h */
+ #define __bitwise
+ typedef __u16 __bitwise __le16;
+-- 
+2.47.0
