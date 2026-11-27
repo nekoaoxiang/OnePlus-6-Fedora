@@ -11,7 +11,9 @@ if [ "$COMMAND" != "add" ] || [ -z "$ENTRY_TOKEN" ]; then
     exit 0
 fi
 
-LOADER_ENTRY="${BOOT_ROOT}/loader/entries/${ENTRY_TOKEN}-${KERNEL_VERSION}.conf"
+ENTRY_NAME="${ENTRY_TOKEN}-${KERNEL_VERSION}.conf"
+LOADER_ENTRY="${BOOT_ROOT}/loader/entries/${ENTRY_NAME}"
+LOADER_CONF="${BOOT_ROOT}/loader/loader.conf"
 DTB_ENTRY="/${ENTRY_TOKEN}/${KERNEL_VERSION}/dtb"
 
 if [ -f "$LOADER_ENTRY" ]; then
@@ -19,5 +21,14 @@ if [ -f "$LOADER_ENTRY" ]; then
     sed -i -E 's|^(linux[[:space:]]+)/boot/|\1/|; s|^(initrd[[:space:]]+)/boot/|\1/|' "$LOADER_ENTRY"
     if [ -f "${ENTRY_DIR_ABS}/dtb" ] && ! grep -q '^devicetree ' "$LOADER_ENTRY"; then
         printf 'devicetree %s\n' "$DTB_ENTRY" >> "$LOADER_ENTRY"
+    fi
+
+    # Automatically make the newly installed kernel the default boot entry
+    if [ -f "$LOADER_CONF" ]; then
+        if grep -q '^default ' "$LOADER_CONF"; then
+            sed -i "s|^default .*|default ${ENTRY_NAME}|" "$LOADER_CONF"
+        else
+            printf 'default %s\n' "$ENTRY_NAME" >> "$LOADER_CONF"
+        fi
     fi
 fi

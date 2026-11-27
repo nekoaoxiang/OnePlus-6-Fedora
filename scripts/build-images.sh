@@ -170,6 +170,9 @@ FSTAB
                 systemctl enable \"\$svc\"
             done
             systemctl enable \"q6voiced@\$(systemd-escape oneplus,enchilada).service\"
+            if command -v firewall-offline-cmd >/dev/null 2>&1; then
+                firewall-offline-cmd --zone=trusted --add-interface=usb0 || true
+            fi
         "
 
         # Install systemd-boot EFI binary & loader.conf on /boot (ESP)
@@ -181,7 +184,6 @@ FSTAB
             "${ROOTFS}/boot/EFI/systemd/systemd-bootaa64.efi"
 
         cat > "${ROOTFS}/boot/loader/loader.conf" <<LOADER
-default @saved
 timeout 3
 console-mode max
 editor yes

@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           device-oneplus-enchilada
-Version:        1.1
+Version:        1.2
 Release:        1%{?dist}
 Summary:        Fedora device integration and configuration for OnePlus 6 (enchilada)
 License:        MIT
@@ -38,6 +38,7 @@ Requires:       bluez
 Requires:       upower
 Requires:       zram-generator
 Requires:       systemd-boot-unsigned
+OrderWithRequires: firewalld
 
 %description
 Device-specific configuration, dracut rules, kernel-install DTB hooks,
@@ -60,6 +61,15 @@ chmod 0755 %{buildroot}/usr/lib/kernel/install.d/95-oneplus-enchilada-bls.instal
 # Mask alsa-restore/alsa-state as they break the main speaker on OnePlus 6
 systemctl mask alsa-restore.service alsa-state.service >/dev/null 2>&1 || :
 systemctl preset-all --preset-mode=enable-only >/dev/null 2>&1 || :
+# Allow USB gadget network (usb0) through firewalld so DHCP/DNS/SSH work when nftables is active
+if command -v firewall-offline-cmd >/dev/null 2>&1; then
+    if systemctl is-active --quiet firewalld.service 2>/dev/null; then
+        firewall-cmd --permanent --zone=trusted --add-interface=usb0 >/dev/null 2>&1 || :
+        firewall-cmd --zone=trusted --add-interface=usb0 >/dev/null 2>&1 || :
+    else
+        firewall-offline-cmd --zone=trusted --add-interface=usb0 >/dev/null 2>&1 || :
+    fi
+fi
 
 %files
 %config(noreplace) /etc/dnf/libdnf5.conf.d/50-oneplus-enchilada.conf
@@ -73,6 +83,7 @@ systemctl preset-all --preset-mode=enable-only >/dev/null 2>&1 || :
 %config(noreplace) /etc/systemd/zram-generator.conf
 /etc/environment.d/50-soc-qcom-gstreamer.conf
 /usr/lib/dracut/dracut.conf.d/50-oneplus-enchilada.conf
+/usr/lib/firmware/postmarketos/ath10k/WCN3990/hw1.0/firmware-5.bin
 /usr/lib/kernel/install.d/55-oneplus-enchilada-dtb.install
 /usr/lib/kernel/install.d/95-oneplus-enchilada-bls.install
 /usr/lib/modules-load.d/50-oneplus-enchilada.conf
