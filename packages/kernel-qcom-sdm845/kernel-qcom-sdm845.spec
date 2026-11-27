@@ -1,5 +1,6 @@
 %global kernel_tag sdm845-7.1-rc1-r0
-%global kver 7.1.0-rc1-sdm845
+%global krel 3
+%global kver 7.1.0-rc1-r%{krel}-sdm845
 
 %global debug_package %{nil}
 %global __strip /bin/true
@@ -8,7 +9,7 @@
 
 Name:           kernel-qcom-sdm845
 Version:        7.1.0~rc1
-Release:        2%{?dist}
+Release:        %{krel}%{?dist}
 Summary:        Mainline Linux kernel for Qualcomm SDM845 devices (OnePlus 6 / enchilada)
 License:        GPL-2.0-only
 URL:            https://gitlab.com/sdm845-mainline/linux
@@ -39,6 +40,7 @@ SELinux, and compressed firmware support.
 %autosetup -n linux-%{kernel_tag} -p1
 cp %{SOURCE1} .config
 ARCH=arm64 LLVM=1 ./scripts/kconfig/merge_config.sh -m .config %{SOURCE2}
+./scripts/config --set-str LOCALVERSION "-r%{krel}-sdm845"
 make ARCH=arm64 LLVM=1 olddefconfig
 
 %build
