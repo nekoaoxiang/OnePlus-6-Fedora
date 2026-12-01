@@ -7,9 +7,14 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag (leave empty to auto-generate YYYYMMDD)"
+        description: "Release tag (leave empty to auto-generate vYYYYMMDD)"
         required: false
         default: ""
+      rebuild_packages:
+        description: "Force rebuild U-Boot & all RPMs from scratch instead of reusing GitHub Pages repo"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -26,15 +31,46 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y podman curl git zstd
 
-      - name: Free disk space on runner
-        run: |
-          df -h
+      - name: Check disk space on runner
+        run: df -h
 
-      - name: Build U-Boot
+      - name: Sync prebuilt U-Boot & RPMs from GitHub Pages
+        if: ${{ inputs.rebuild_packages != true }}
+        run: ./scripts/sync-pages-repo.sh --with-repodata
+
+      - name: Verify prebuilt artifacts or determine missing pieces
+        id: check
+        run: |
+          set -euo pipefail
+          source config/versions.env
+          REPO_DIR="out/repo/fedora-${FEDORA_VER}-aarch64"
+
+          BUILD_UBOOT=0
+          RPM_TARGETS=""
+          if [ "${{ inputs.rebuild_packages }}" = "true" ]; then
+            BUILD_UBOOT=1
+            RPM_TARGETS="all"
+          else
+            [ -f "out/images/u-boot-oneplus-enchilada.img" ] || BUILD_UBOOT=1
+            compgen -G "${REPO_DIR}/firmware-oneplus-sdm845-*.rpm" >/dev/null || RPM_TARGETS="${RPM_TARGETS} firmware"
+            compgen -G "${REPO_DIR}/device-oneplus-enchilada-*.rpm" >/dev/null || RPM_TARGETS="${RPM_TARGETS} device"
+            compgen -G "${REPO_DIR}/kernel-qcom-sdm845-*.rpm" >/dev/null || RPM_TARGETS="${RPM_TARGETS} kernel"
+            RPM_TARGETS="$(echo "${RPM_TARGETS}" | xargs)"
+            if [ -z "${RPM_TARGETS}" ] && [ ! -f "${REPO_DIR}/repodata/repomd.xml" ]; then
+              RPM_TARGETS="metadata"
+            fi
+          fi
+          echo ">>> Release build plan: build_uboot=${BUILD_UBOOT}, rpm_targets='${RPM_TARGETS}'"
+          echo "build_uboot=${BUILD_UBOOT}" >> "$GITHUB_OUTPUT"
+          echo "rpm_targets=${RPM_TARGETS}" >> "$GITHUB_OUTPUT"
+
+      - name: Build U-Boot (if needed)
+        if: steps.check.outputs.build_uboot == '1'
         run: ./scripts/build-uboot.sh
 
-      - name: Build custom RPMs
-        run: ./scripts/build-rpms.sh all
+      - name: Build missing RPMs (if needed)
+        if: steps.check.outputs.rpm_targets != ''
+        run: ./scripts/build-rpms.sh ${{ steps.check.outputs.rpm_targets }}
 
       - name: Build Fedora Phosh ESP and rootfs images
         run: ./scripts/build-images.sh

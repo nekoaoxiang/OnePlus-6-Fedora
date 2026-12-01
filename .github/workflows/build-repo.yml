@@ -8,8 +8,22 @@ on:
       - "packages/**"
       - "scripts/build-uboot.sh"
       - "scripts/build-rpms.sh"
+      - "scripts/sync-pages-repo.sh"
       - ".github/workflows/build-repo.yml"
   workflow_dispatch:
+    inputs:
+      target:
+        description: "Components to rebuild (auto detects changed files; all rebuilds everything)"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - all
+          - device
+          - firmware
+          - kernel
+          - uboot
 
 permissions:
   contents: read
@@ -26,17 +40,98 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Install host dependencies (Podman)
+      - name: Install host dependencies (Podman & zstd)
         run: |
           sudo apt-get update
-          sudo apt-get install -y podman curl git
+          sudo apt-get install -y podman curl git zstd
+
+      - name: Sync existing published artifacts from GitHub Pages
+        run: ./scripts/sync-pages-repo.sh
+
+      - name: Determine components to rebuild
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TARGET: ${{ inputs.target || 'auto' }}
+          BEFORE_SHA: ${{ github.event.before || '' }}
+        run: |
+          set -euo pipefail
+          source config/versions.env
+          REPO_DIR="out/repo/fedora-${FEDORA_VER}-aarch64"
+
+          BUILD_UBOOT=0
+          BUILD_KERNEL=0
+          BUILD_FIRMWARE=0
+          BUILD_DEVICE=0
+
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ] && [ "${INPUT_TARGET}" != "auto" ]; then
+            case "${INPUT_TARGET}" in
+              all)      BUILD_UBOOT=1; BUILD_KERNEL=1; BUILD_FIRMWARE=1; BUILD_DEVICE=1 ;;
+              uboot)    BUILD_UBOOT=1 ;;
+              kernel)   BUILD_KERNEL=1 ;;
+              firmware) BUILD_FIRMWARE=1 ;;
+              device)   BUILD_DEVICE=1 ;;
+            esac
+          else
+            BASE_SHA="${BEFORE_SHA}"
+            if [ -z "${BASE_SHA}" ] || [ "${BASE_SHA}" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+              BASE_SHA="HEAD~1"
+            fi
+
+            if git rev-parse --verify "${BASE_SHA}" >/dev/null 2>&1; then
+              CHANGED="$(git diff --name-only "${BASE_SHA}" HEAD)"
+              echo ">>> Changed files since ${BASE_SHA}:"
+              echo "${CHANGED}"
+
+              echo "${CHANGED}" | grep -q '^scripts/build-uboot\.sh$' && BUILD_UBOOT=1 || true
+              echo "${CHANGED}" | grep -q '^packages/kernel-qcom-sdm845/' && BUILD_KERNEL=1 || true
+              echo "${CHANGED}" | grep -q '^packages/firmware-oneplus-sdm845/' && BUILD_FIRMWARE=1 || true
+              echo "${CHANGED}" | grep -q '^packages/device-oneplus-enchilada/' && BUILD_DEVICE=1 || true
+
+              if echo "${CHANGED}" | grep -q '^config/versions\.env$'; then
+                VDIFF="$(git diff "${BASE_SHA}" HEAD -- config/versions.env | grep -E '^[+-][A-Z_]+=' || true)"
+                echo ">>> Changed version variables:"
+                echo "${VDIFF}"
+                if echo "${VDIFF}" | grep -q 'FEDORA_VER='; then
+                  BUILD_UBOOT=1; BUILD_KERNEL=1; BUILD_FIRMWARE=1; BUILD_DEVICE=1
+                else
+                  echo "${VDIFF}" | grep -q 'UBOOT_' && BUILD_UBOOT=1 || true
+                  echo "${VDIFF}" | grep -q 'KERNEL_' && BUILD_KERNEL=1 || true
+                  echo "${VDIFF}" | grep -q 'FIRMWARE_' && BUILD_FIRMWARE=1 || true
+                  echo "${VDIFF}" | grep -q 'DEVICE_' && BUILD_DEVICE=1 || true
+                fi
+              fi
+            else
+              BUILD_UBOOT=1; BUILD_KERNEL=1; BUILD_FIRMWARE=1; BUILD_DEVICE=1
+            fi
+          fi
+
+          # Safety net: always build any artifact missing from synced GitHub Pages repo
+          [ -f "out/images/u-boot-oneplus-enchilada.img" ] || { echo ">>> Missing U-Boot image -> enabling uboot"; BUILD_UBOOT=1; }
+          compgen -G "${REPO_DIR}/kernel-qcom-sdm845-*.rpm" >/dev/null || { echo ">>> Missing kernel RPM -> enabling kernel"; BUILD_KERNEL=1; }
+          compgen -G "${REPO_DIR}/firmware-oneplus-sdm845-*.rpm" >/dev/null || { echo ">>> Missing firmware RPM -> enabling firmware"; BUILD_FIRMWARE=1; }
+          compgen -G "${REPO_DIR}/device-oneplus-enchilada-*.rpm" >/dev/null || { echo ">>> Missing device RPM -> enabling device"; BUILD_DEVICE=1; }
+
+          RPM_TARGETS=""
+          [ "${BUILD_FIRMWARE}" -eq 1 ] && RPM_TARGETS="${RPM_TARGETS} firmware"
+          [ "${BUILD_DEVICE}" -eq 1 ] && RPM_TARGETS="${RPM_TARGETS} device"
+          [ "${BUILD_KERNEL}" -eq 1 ] && RPM_TARGETS="${RPM_TARGETS} kernel"
+          RPM_TARGETS="$(echo "${RPM_TARGETS}" | xargs)"
+          [ -z "${RPM_TARGETS}" ] && RPM_TARGETS="metadata"
+
+          echo ">>> Build plan: uboot=${BUILD_UBOOT}, rpm_targets='${RPM_TARGETS}'"
+          echo "build_uboot=${BUILD_UBOOT}" >> "$GITHUB_OUTPUT"
+          echo "rpm_targets=${RPM_TARGETS}" >> "$GITHUB_OUTPUT"
 
       - name: Build U-Boot for OnePlus 6 (enchilada)
+        if: steps.plan.outputs.build_uboot == '1'
         run: ./scripts/build-uboot.sh
 
-      - name: Build RPMs and generate DNF repo metadata
-        run: ./scripts/build-rpms.sh all
+      - name: Build changed RPMs and refresh DNF repo metadata
+        run: ./scripts/build-rpms.sh ${{ steps.plan.outputs.rpm_targets }}
 
       - name: Prepare GitHub Pages DNF repository directory
         run: |
@@ -44,6 +139,15 @@ jobs:
           mkdir -p pages
           cp -a out/repo/* pages/
           cp -a out/images/u-boot-oneplus-enchilada.img pages/
+
+          # Write manifest.txt for fast incremental syncing on future CI runs
+          {
+            echo "u-boot-oneplus-enchilada.img"
+            (cd pages && ls "fedora-${FEDORA_VER}-aarch64"/*.rpm | sort)
+          } > pages/manifest.txt
+          echo ">>> Generated manifest.txt:"
+          cat pages/manifest.txt
+
           cat > pages/index.html <<EOF
           <!DOCTYPE html>
           <html lang="en">
@@ -70,6 +174,7 @@ jobs:
             <ul>
               <li><a href="fedora-${FEDORA_VER}-aarch64/repodata/repomd.xml">fedora-${FEDORA_VER}-aarch64/repodata/repomd.xml</a></li>
               <li><a href="u-boot-oneplus-enchilada.img">u-boot-oneplus-enchilada.img</a></li>
+              <li><a href="manifest.txt">manifest.txt</a></li>
             </ul>
           </body>
           </html>

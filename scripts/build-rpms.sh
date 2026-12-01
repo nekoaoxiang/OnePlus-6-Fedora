@@ -6,12 +6,32 @@ source "${ROOT_DIR}/config/versions.env"
 
 CACHE_DIR="${ROOT_DIR}/out/cache"
 REPO_DIR="${ROOT_DIR}/out/repo/fedora-${FEDORA_VER}-aarch64"
-BUILDER_IMAGE="localhost/oneplus6-rpm-builder:f${FEDORA_VER}"
 
 mkdir -p "${CACHE_DIR}" "${REPO_DIR}"
 
-KERNEL_TARBALL="${CACHE_DIR}/linux-${KERNEL_TAG}.tar.gz"
-FW_TARBALL="${CACHE_DIR}/firmware-oneplus-sdm845-${FIRMWARE_COMMIT}.tar.gz"
+# Parse targets (accepts one or more of: all, kernel, firmware, device, metadata)
+if [ "$#" -eq 0 ]; then
+    TARGETS=("all")
+else
+    TARGETS=("$@")
+fi
+
+NEED_KERNEL=0
+NEED_FIRMWARE=0
+NEED_DEVICE=0
+for t in "${TARGETS[@]}"; do
+    case "${t}" in
+        all)      NEED_KERNEL=1; NEED_FIRMWARE=1; NEED_DEVICE=1 ;;
+        kernel)   NEED_KERNEL=1 ;;
+        firmware) NEED_FIRMWARE=1 ;;
+        device)   NEED_DEVICE=1 ;;
+        metadata) ;;
+        *)
+            echo "Unknown target: ${t} (expected: all|kernel|firmware|device|metadata)"
+            exit 1
+            ;;
+    esac
+done
 
 download_cached() {
     local url="$1"
@@ -25,23 +45,30 @@ download_cached() {
     fi
 }
 
-download_cached \
-    "https://gitlab.com/sdm845-mainline/linux/-/archive/${KERNEL_TAG}/linux-${KERNEL_TAG}.tar.gz" \
-    "${KERNEL_TARBALL}"
+if [ "${NEED_KERNEL}" -eq 1 ]; then
+    download_cached \
+        "https://gitlab.com/sdm845-mainline/linux/-/archive/${KERNEL_TAG}/linux-${KERNEL_TAG}.tar.gz" \
+        "${CACHE_DIR}/linux-${KERNEL_TAG}.tar.gz"
+fi
 
-download_cached \
-    "https://gitlab.com/sdm845-mainline/firmware-oneplus-sdm845/-/archive/${FIRMWARE_COMMIT}/firmware-oneplus-sdm845-${FIRMWARE_COMMIT}.tar.gz" \
-    "${FW_TARBALL}"
+if [ "${NEED_FIRMWARE}" -eq 1 ]; then
+    download_cached \
+        "https://gitlab.com/sdm845-mainline/firmware-oneplus-sdm845/-/archive/${FIRMWARE_COMMIT}/firmware-oneplus-sdm845-${FIRMWARE_COMMIT}.tar.gz" \
+        "${CACHE_DIR}/firmware-oneplus-sdm845-${FIRMWARE_COMMIT}.tar.gz"
+fi
 
-# Pick host-native Fedora 45 base image
+# Pick host-native Fedora base image
 BASE_IMAGE="registry.fedoraproject.org/fedora:${FEDORA_VER}"
 if [ "$(uname -m)" = "x86_64" ] && podman image exists "localhost/fedora-amd64:${FEDORA_VER}"; then
     BASE_IMAGE="localhost/fedora-amd64:${FEDORA_VER}"
 fi
 
-if ! podman image exists "${BUILDER_IMAGE}"; then
-    echo ">>> Building RPM builder container (${BUILDER_IMAGE})..."
-    podman build -t "${BUILDER_IMAGE}" -f - "${ROOT_DIR}" <<EOF
+# Use lightweight container when not compiling the Linux kernel (saves ~500MB clang/llvm install)
+if [ "${NEED_KERNEL}" -eq 1 ]; then
+    BUILDER_IMAGE="localhost/oneplus6-rpm-builder:f${FEDORA_VER}"
+    if ! podman image exists "${BUILDER_IMAGE}"; then
+        echo ">>> Building full RPM builder container (${BUILDER_IMAGE})..."
+        podman build -t "${BUILDER_IMAGE}" -f - "${ROOT_DIR}" <<EOF
 FROM ${BASE_IMAGE}
 RUN dnf -y install \
         rpm-build createrepo_c \
@@ -50,16 +77,29 @@ RUN dnf -y install \
         diffutils findutils patch tar gzip xz cpio \
     && dnf clean all
 EOF
+    fi
+else
+    BUILDER_IMAGE="localhost/oneplus6-rpm-builder-lite:f${FEDORA_VER}"
+    if ! podman image exists "${BUILDER_IMAGE}"; then
+        echo ">>> Building lightweight RPM builder container (${BUILDER_IMAGE})..."
+        podman build -t "${BUILDER_IMAGE}" -f - "${ROOT_DIR}" <<EOF
+FROM ${BASE_IMAGE}
+RUN dnf -y install \
+        rpm-build createrepo_c \
+        diffutils findutils patch tar gzip xz \
+    && dnf clean all
+EOF
+    fi
 fi
 
-TARGET="${1:-all}"
-
-echo ">>> Building RPMs (target=${TARGET}) inside Podman..."
+echo ">>> Building RPMs (targets=${TARGETS[*]}) inside Podman (${BUILDER_IMAGE})..."
 podman run --rm \
     -v "${ROOT_DIR}:/project:ro,Z" \
     -v "${CACHE_DIR}:/cache:ro,Z" \
     -v "${REPO_DIR}:/repo:Z" \
-    -e "TARGET=${TARGET}" \
+    -e "NEED_KERNEL=${NEED_KERNEL}" \
+    -e "NEED_FIRMWARE=${NEED_FIRMWARE}" \
+    -e "NEED_DEVICE=${NEED_DEVICE}" \
     -e "KERNEL_TAG=${KERNEL_TAG}" \
     -e "FIRMWARE_COMMIT=${FIRMWARE_COMMIT}" \
     "${BUILDER_IMAGE}" \
@@ -68,27 +108,29 @@ podman run --rm \
         TOPDIR=/tmp/rpmbuild
         mkdir -p "${TOPDIR}"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
 
-        build_firmware() {
-            echo ">>> [1/3] Building firmware-oneplus-sdm845..."
-            cp /cache/firmware-oneplus-sdm845-${FIRMWARE_COMMIT}.tar.gz "${TOPDIR}/SOURCES/"
+        if [ "${NEED_FIRMWARE}" -eq 1 ]; then
+            echo ">>> Building firmware-oneplus-sdm845..."
+            cp "/cache/firmware-oneplus-sdm845-${FIRMWARE_COMMIT}.tar.gz" "${TOPDIR}/SOURCES/"
             cp /project/packages/firmware-oneplus-sdm845/0001-oneplus6-set-mount-matrix.patch "${TOPDIR}/SOURCES/"
             cp /project/packages/firmware-oneplus-sdm845/sensor_paths.txt "${TOPDIR}/SOURCES/"
             cp /project/packages/firmware-oneplus-sdm845/firmware-oneplus-sdm845.spec "${TOPDIR}/SPECS/"
             rpmbuild -bb --define "_topdir ${TOPDIR}" "${TOPDIR}/SPECS/firmware-oneplus-sdm845.spec"
+            rm -f /repo/firmware-oneplus-sdm845-*.rpm
             cp "${TOPDIR}"/RPMS/noarch/firmware-oneplus-sdm845-*.rpm /repo/
-        }
+        fi
 
-        build_device() {
-            echo ">>> [2/3] Building device-oneplus-enchilada..."
+        if [ "${NEED_DEVICE}" -eq 1 ]; then
+            echo ">>> Building device-oneplus-enchilada..."
             tar -czf "${TOPDIR}/SOURCES/files.tar.gz" -C /project/packages/device-oneplus-enchilada/files .
             cp /project/packages/device-oneplus-enchilada/device-oneplus-enchilada.spec "${TOPDIR}/SPECS/"
             rpmbuild -bb --define "_topdir ${TOPDIR}" "${TOPDIR}/SPECS/device-oneplus-enchilada.spec"
+            rm -f /repo/device-oneplus-enchilada-*.rpm
             cp "${TOPDIR}"/RPMS/noarch/device-oneplus-enchilada-*.rpm /repo/
-        }
+        fi
 
-        build_kernel() {
-            echo ">>> [3/3] Building kernel-qcom-sdm845 (cross-compiling arm64 with LLVM)..."
-            cp /cache/linux-${KERNEL_TAG}.tar.gz "${TOPDIR}/SOURCES/"
+        if [ "${NEED_KERNEL}" -eq 1 ]; then
+            echo ">>> Building kernel-qcom-sdm845 (compiling arm64 with LLVM)..."
+            cp "/cache/linux-${KERNEL_TAG}.tar.gz" "${TOPDIR}/SOURCES/"
             cp /project/packages/kernel-qcom-sdm845/config-postmarketos-qcom-sdm845.aarch64 "${TOPDIR}/SOURCES/"
             cp /project/packages/kernel-qcom-sdm845/fedora-overrides.config "${TOPDIR}/SOURCES/"
             cp /project/packages/kernel-qcom-sdm845/*.patch "${TOPDIR}/SOURCES/"
@@ -97,23 +139,9 @@ podman run --rm \
                 --target aarch64-redhat-linux \
                 --define "_topdir ${TOPDIR}" \
                 "${TOPDIR}/SPECS/kernel-qcom-sdm845.spec"
+            rm -f /repo/kernel-qcom-sdm845-*.rpm
             cp "${TOPDIR}"/RPMS/aarch64/kernel-qcom-sdm845-*.rpm /repo/
-        }
-
-        case "${TARGET}" in
-            firmware) build_firmware ;;
-            device)   build_device ;;
-            kernel)   build_kernel ;;
-            all)
-                build_firmware
-                build_device
-                build_kernel
-                ;;
-            *)
-                echo "Unknown target: ${TARGET} (expected: all|kernel|firmware|device)"
-                exit 1
-                ;;
-        esac
+        fi
 
         echo ">>> Generating DNF repository metadata..."
         createrepo_c --update /repo
