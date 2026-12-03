@@ -1,5 +1,5 @@
 %global kernel_tag sdm845-7.1-rc1-r0
-%global krel 5
+%global krel 6
 %global kver 7.1.0-rc1-r%{krel}-sdm845
 
 %global debug_package %{nil}
@@ -15,10 +15,9 @@ License:        GPL-2.0-only
 URL:            https://gitlab.com/sdm845-mainline/linux
 
 Source0:        linux-%{kernel_tag}.tar.gz
-Source1:        config-postmarketos-qcom-sdm845.aarch64
-Source2:        fedora-overrides.config
-Source3:        kernel-aarch64-fedora.config
-Source4:        merge-fedora-config.py
+Source1:        kernel-aarch64-fedora.config
+Source2:        oneplus6-boot.config
+Source3:        build-kernel-config.py
 Patch0:         libbpf-Fix-UAF-in-strset__add_str.patch
 Patch1:         enable-dynamic-ftrace.patch
 Patch2:         tools-types-define-u128.patch
@@ -34,18 +33,21 @@ Requires(posttrans): systemd-udev
 Requires(posttrans): dracut
 
 %description
-Mainline Linux kernel tracking sdm845-mainline/linux and postmarketOS/Nura
-configuration, adapted for Fedora 45 on OnePlus 6 (enchilada) with EFI ZBOOT,
-SELinux, and compressed firmware support.
+Mainline Linux kernel tracking sdm845-mainline/linux built directly from
+official Fedora aarch64 kernel configuration (with irrelevant non-SDM845
+hardware excluded), upstream arch/arm64/configs/sdm845.config, and minimal
+OnePlus 6 (enchilada) boot protection with Rust, EFI ZBOOT, SELinux, and
+Android BinderFS support.
 
 %prep
 %autosetup -n linux-%{kernel_tag} -p1
-python3 %{SOURCE4} \
-    --base %{SOURCE1} \
-    --fedora %{SOURCE3} \
-    --overrides %{SOURCE2} \
+python3 %{SOURCE3} \
+    --fedora %{SOURCE1} \
+    --sdm845 arch/arm64/configs/sdm845.config \
+    --boot %{SOURCE2} \
     --output .config
 ./scripts/config --set-str LOCALVERSION "-r%{krel}-sdm845"
+make ARCH=arm64 LLVM=1 rustavailable
 make ARCH=arm64 LLVM=1 olddefconfig
 
 %build
@@ -100,5 +102,7 @@ fi
 /usr/lib/modules/%{kver}
 
 %changelog
+* Thu Dec 03 2026 OnePlus Fedora Maintainer <maintainer@localhost> - 7.1.0~rc1-6
+- Switch to exclusion-based Fedora 7.1.0 aarch64 base + upstream sdm845.config + Rust support
 * Fri Nov 27 2026 OnePlus Fedora Maintainer <maintainer@localhost> - 7.1.0~rc1-1
 - Initial package based on sdm845-7.1-rc1-r0 and postmarketOS/Nura config

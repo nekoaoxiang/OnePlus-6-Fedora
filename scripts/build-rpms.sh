@@ -51,7 +51,7 @@ if [ "${NEED_KERNEL}" -eq 1 ]; then
         "${CACHE_DIR}/linux-${KERNEL_TAG}.tar.gz"
     download_cached \
         "${FEDORA_KERNEL_CONFIG_URL}" \
-        "${CACHE_DIR}/kernel-aarch64-fedora-f${FEDORA_VER}.config"
+        "${CACHE_DIR}/kernel-aarch64-fedora-${FEDORA_KERNEL_CONFIG_COMMIT:0:12}.config"
 fi
 
 if [ "${NEED_FIRMWARE}" -eq 1 ]; then
@@ -66,16 +66,17 @@ if [ "$(uname -m)" = "x86_64" ] && podman image exists "localhost/fedora-amd64:$
     BASE_IMAGE="localhost/fedora-amd64:${FEDORA_VER}"
 fi
 
-# Use lightweight container when not compiling the Linux kernel (saves ~500MB clang/llvm install)
+# Use lightweight container when not compiling the Linux kernel (saves ~500MB clang/llvm/rust install)
 if [ "${NEED_KERNEL}" -eq 1 ]; then
-    BUILDER_IMAGE="localhost/oneplus6-rpm-builder:f${FEDORA_VER}"
+    BUILDER_IMAGE="localhost/oneplus6-rpm-builder-rust:f${FEDORA_VER}"
     if ! podman image exists "${BUILDER_IMAGE}"; then
-        echo ">>> Building full RPM builder container (${BUILDER_IMAGE})..."
+        echo ">>> Building full RPM builder container with Rust (${BUILDER_IMAGE})..."
         podman build -t "${BUILDER_IMAGE}" -f - "${ROOT_DIR}" <<EOF
 FROM ${BASE_IMAGE}
 RUN dnf -y install \
         rpm-build createrepo_c \
         clang lld llvm make bc bison flex perl python3 \
+        rust rust-src bindgen-cli \
         elfutils-libelf-devel openssl openssl-devel dwarves zstd \
         diffutils findutils patch tar gzip xz cpio \
     && dnf clean all
@@ -104,6 +105,7 @@ podman run --rm \
     -e "NEED_FIRMWARE=${NEED_FIRMWARE}" \
     -e "NEED_DEVICE=${NEED_DEVICE}" \
     -e "FEDORA_VER=${FEDORA_VER}" \
+    -e "FEDORA_KERNEL_CONFIG_COMMIT=${FEDORA_KERNEL_CONFIG_COMMIT}" \
     -e "KERNEL_TAG=${KERNEL_TAG}" \
     -e "FIRMWARE_COMMIT=${FIRMWARE_COMMIT}" \
     "${BUILDER_IMAGE}" \
@@ -133,12 +135,11 @@ podman run --rm \
         fi
 
         if [ "${NEED_KERNEL}" -eq 1 ]; then
-            echo ">>> Building kernel-qcom-sdm845 (compiling arm64 with LLVM)..."
+            echo ">>> Building kernel-qcom-sdm845 (compiling arm64 with LLVM + Rust)..."
             cp "/cache/linux-${KERNEL_TAG}.tar.gz" "${TOPDIR}/SOURCES/"
-            cp "/cache/kernel-aarch64-fedora-f${FEDORA_VER}.config" "${TOPDIR}/SOURCES/kernel-aarch64-fedora.config"
-            cp /project/packages/kernel-qcom-sdm845/config-postmarketos-qcom-sdm845.aarch64 "${TOPDIR}/SOURCES/"
-            cp /project/packages/kernel-qcom-sdm845/fedora-overrides.config "${TOPDIR}/SOURCES/"
-            cp /project/packages/kernel-qcom-sdm845/merge-fedora-config.py "${TOPDIR}/SOURCES/"
+            cp "/cache/kernel-aarch64-fedora-${FEDORA_KERNEL_CONFIG_COMMIT:0:12}.config" "${TOPDIR}/SOURCES/kernel-aarch64-fedora.config"
+            cp /project/packages/kernel-qcom-sdm845/oneplus6-boot.config "${TOPDIR}/SOURCES/"
+            cp /project/packages/kernel-qcom-sdm845/build-kernel-config.py "${TOPDIR}/SOURCES/"
             cp /project/packages/kernel-qcom-sdm845/*.patch "${TOPDIR}/SOURCES/"
             cp /project/packages/kernel-qcom-sdm845/kernel-qcom-sdm845.spec "${TOPDIR}/SPECS/"
             rpmbuild -bb \
