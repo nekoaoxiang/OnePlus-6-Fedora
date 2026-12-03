@@ -1,5 +1,5 @@
 %global kernel_tag sdm845-7.1-rc1-r0
-%global krel 4
+%global krel 5
 %global kver 7.1.0-rc1-r%{krel}-sdm845
 
 %global debug_package %{nil}
@@ -17,6 +17,8 @@ URL:            https://gitlab.com/sdm845-mainline/linux
 Source0:        linux-%{kernel_tag}.tar.gz
 Source1:        config-postmarketos-qcom-sdm845.aarch64
 Source2:        fedora-overrides.config
+Source3:        kernel-aarch64-fedora.config
+Source4:        merge-fedora-config.py
 Patch0:         libbpf-Fix-UAF-in-strset__add_str.patch
 Patch1:         enable-dynamic-ftrace.patch
 Patch2:         tools-types-define-u128.patch
@@ -38,8 +40,11 @@ SELinux, and compressed firmware support.
 
 %prep
 %autosetup -n linux-%{kernel_tag} -p1
-cp %{SOURCE1} .config
-ARCH=arm64 LLVM=1 ./scripts/kconfig/merge_config.sh -m .config %{SOURCE2}
+python3 %{SOURCE4} \
+    --base %{SOURCE1} \
+    --fedora %{SOURCE3} \
+    --overrides %{SOURCE2} \
+    --output .config
 ./scripts/config --set-str LOCALVERSION "-r%{krel}-sdm845"
 make ARCH=arm64 LLVM=1 olddefconfig
 
