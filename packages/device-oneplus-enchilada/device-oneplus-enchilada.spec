@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           device-oneplus-enchilada
-Version:        1.2
+Version:        1.3
 Release:        1%{?dist}
 Summary:        Fedora device integration and configuration for OnePlus 6 (enchilada)
 License:        MIT
@@ -69,6 +69,13 @@ if command -v firewall-offline-cmd >/dev/null 2>&1; then
     else
         firewall-offline-cmd --zone=trusted --add-interface=usb0 >/dev/null 2>&1 || :
     fi
+fi
+# Rebuild running kernel initrd on upgrade so updated dracut rules take effect immediately
+if [ "$1" -ge 2 ] && [ -d /run/systemd/system ] && command -v dracut >/dev/null 2>&1; then
+    KVER="$(uname -r)"
+    for initrd in /boot/*/"${KVER}"/initrd; do
+        [ -f "${initrd}" ] && dracut --force --kver "${KVER}" "${initrd}" >/dev/null 2>&1 || :
+    done
 fi
 
 %files
