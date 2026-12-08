@@ -1,5 +1,5 @@
 %global kernel_tag sdm845-7.3.7-r0
-%global krel 1
+%global krel 2
 %global kver 7.3.7-r%{krel}-sdm845
 
 %global debug_package %{nil}
@@ -18,6 +18,7 @@ Source0:        linux-%{kernel_tag}.tar.gz
 Source1:        kernel-aarch64-fedora.config
 Source2:        oneplus6-boot.config
 Source3:        build-kernel-config.py
+Patch0:         fix-rcg2-dsi-clock-off-hang.patch
 
 ExclusiveArch:  aarch64
 AutoReqProv:    no
@@ -99,6 +100,8 @@ fi
 /usr/lib/modules/%{kver}
 
 %changelog
+* Wed Dec 09 2026 OnePlus Fedora Maintainer <maintainer@localhost> - 7.3.7-2
+- Restore sdm845-mainline rcg2 & msm/dsi clock-off hang fix (commit 2f79b009) dropped in 7.3.7
 * Wed Dec 09 2026 OnePlus Fedora Maintainer <maintainer@localhost> - 7.3.7-1
 - Rebase to sdm845-7.3.7-r0 with matching Fedora 7.3.7-300 aarch64 config (Rust Binder) and OnePlus 6 camera sensor drivers
 - Drop all 7.1-rc1 backport patches (now upstream in Linux 7.3.7)
