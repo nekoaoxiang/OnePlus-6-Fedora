@@ -45,9 +45,39 @@ download_cached() {
     fi
 }
 
+download_gitlab_tarball() {
+    local repo_url="$1"
+    local archive_url="$2"
+    local ref="$3"
+    local prefix="$4"
+    local dest="$5"
+    if [ -f "${dest}" ]; then
+        echo ">>> Using cached $(basename "${dest}")"
+        return 0
+    fi
+    echo ">>> Downloading $(basename "${dest}")..."
+    if curl --http1.1 -fL --retry 2 -o "${dest}.tmp" "${archive_url}"; then
+        mv "${dest}.tmp" "${dest}"
+        return 0
+    fi
+    rm -f "${dest}.tmp"
+    echo ">>> Archive URL failed (e.g. GitLab 429 rate-limit); falling back to shallow git fetch (${ref})..."
+    local tmp_git="${dest}.git"
+    rm -rf "${tmp_git}"
+    git init -q "${tmp_git}"
+    git -C "${tmp_git}" remote add origin "${repo_url}"
+    git -C "${tmp_git}" fetch --depth 1 origin "${ref}"
+    git -C "${tmp_git}" archive --format=tar.gz --prefix="${prefix}/" FETCH_HEAD -o "${dest}.tmp"
+    rm -rf "${tmp_git}"
+    mv "${dest}.tmp" "${dest}"
+}
+
 if [ "${NEED_KERNEL}" -eq 1 ]; then
-    download_cached \
+    download_gitlab_tarball \
+        "https://gitlab.com/sdm845-mainline/linux.git" \
         "https://gitlab.com/sdm845-mainline/linux/-/archive/${KERNEL_TAG}/linux-${KERNEL_TAG}.tar.gz" \
+        "${KERNEL_TAG}" \
+        "linux-${KERNEL_TAG}" \
         "${CACHE_DIR}/linux-${KERNEL_TAG}.tar.gz"
     download_cached \
         "${FEDORA_KERNEL_CONFIG_URL}" \
@@ -55,8 +85,11 @@ if [ "${NEED_KERNEL}" -eq 1 ]; then
 fi
 
 if [ "${NEED_FIRMWARE}" -eq 1 ]; then
-    download_cached \
+    download_gitlab_tarball \
+        "https://gitlab.com/sdm845-mainline/firmware-oneplus-sdm845.git" \
         "https://gitlab.com/sdm845-mainline/firmware-oneplus-sdm845/-/archive/${FIRMWARE_COMMIT}/firmware-oneplus-sdm845-${FIRMWARE_COMMIT}.tar.gz" \
+        "${FIRMWARE_COMMIT}" \
+        "firmware-oneplus-sdm845-${FIRMWARE_COMMIT}" \
         "${CACHE_DIR}/firmware-oneplus-sdm845-${FIRMWARE_COMMIT}.tar.gz"
 fi
 
@@ -140,7 +173,9 @@ podman run --rm \
             cp "/cache/kernel-aarch64-fedora-${FEDORA_KERNEL_CONFIG_COMMIT:0:12}.config" "${TOPDIR}/SOURCES/kernel-aarch64-fedora.config"
             cp /project/packages/kernel-qcom-sdm845/oneplus6-boot.config "${TOPDIR}/SOURCES/"
             cp /project/packages/kernel-qcom-sdm845/build-kernel-config.py "${TOPDIR}/SOURCES/"
-            cp /project/packages/kernel-qcom-sdm845/*.patch "${TOPDIR}/SOURCES/"
+            for p in /project/packages/kernel-qcom-sdm845/*.patch; do
+                [ -f "$p" ] && cp "$p" "${TOPDIR}/SOURCES/"
+            done
             cp /project/packages/kernel-qcom-sdm845/kernel-qcom-sdm845.spec "${TOPDIR}/SPECS/"
             rpmbuild -bb \
                 --target aarch64-redhat-linux \

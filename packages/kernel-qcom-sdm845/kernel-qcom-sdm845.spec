@@ -1,6 +1,6 @@
-%global kernel_tag sdm845-7.1-rc1-r0
-%global krel 6
-%global kver 7.1.0-rc1-r%{krel}-sdm845
+%global kernel_tag sdm845-7.3.7-r0
+%global krel 1
+%global kver 7.3.7-r%{krel}-sdm845
 
 %global debug_package %{nil}
 %global __strip /bin/true
@@ -8,7 +8,7 @@
 %global __brp_mangle_shebangs %{nil}
 
 Name:           kernel-qcom-sdm845
-Version:        7.1.0~rc1
+Version:        7.3.7
 Release:        %{krel}%{?dist}
 Summary:        Mainline Linux kernel for Qualcomm SDM845 devices (OnePlus 6 / enchilada)
 License:        GPL-2.0-only
@@ -18,9 +18,6 @@ Source0:        linux-%{kernel_tag}.tar.gz
 Source1:        kernel-aarch64-fedora.config
 Source2:        oneplus6-boot.config
 Source3:        build-kernel-config.py
-Patch0:         libbpf-Fix-UAF-in-strset__add_str.patch
-Patch1:         enable-dynamic-ftrace.patch
-Patch2:         tools-types-define-u128.patch
 
 ExclusiveArch:  aarch64
 AutoReqProv:    no
@@ -102,6 +99,9 @@ fi
 /usr/lib/modules/%{kver}
 
 %changelog
+* Wed Dec 09 2026 OnePlus Fedora Maintainer <maintainer@localhost> - 7.3.7-1
+- Rebase to sdm845-7.3.7-r0 with matching Fedora 7.3.7-300 aarch64 config (Rust Binder) and OnePlus 6 camera sensor drivers
+- Drop all 7.1-rc1 backport patches (now upstream in Linux 7.3.7)
 * Thu Dec 03 2026 OnePlus Fedora Maintainer <maintainer@localhost> - 7.1.0~rc1-6
 - Switch to exclusion-based Fedora 7.1.0 aarch64 base + upstream sdm845.config + Rust support
 * Fri Nov 27 2026 OnePlus Fedora Maintainer <maintainer@localhost> - 7.1.0~rc1-1
